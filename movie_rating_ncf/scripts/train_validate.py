@@ -93,6 +93,8 @@ def main():
         learning_rate=float(cfg["training"]["learning_rate"]),
         weight_decay=float(cfg["training"]["weight_decay"]),
         grad_clip=float(cfg["training"].get("grad_clip", 5.0)),
+        embedding_l2=float(cfg["training"].get("embedding_l2", 0.0)),
+        bias_l2=float(cfg["training"].get("bias_l2", 0.0)),
     )
     checkpoint_path = artifacts_dir / "ncf_best_validation.pt"
     result = trainer.fit(

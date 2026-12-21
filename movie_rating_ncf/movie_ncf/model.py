@@ -86,6 +86,26 @@ class HybridNeuMF(nn.Module):
         mask = torch.rand(ids.shape, device=ids.device) < p
         return ids.masked_fill(mask, 0)
 
+    def id_l2_penalties(self, batch: dict[str, torch.Tensor]):
+        """Mean per-interaction squared norms of the original (pre-dropout) IDs.
+
+        This is frequency-weighted regularization, not a global sum over the table.
+        Unknown IDs use the zero padding row. Bias is penalized separately.
+        """
+        user = batch["user_id"].long()
+        item = batch["item_id"].long()
+        embedding = (
+            self.user_gmf(user).square().sum(dim=-1)
+            + self.item_gmf(item).square().sum(dim=-1)
+            + self.user_mlp(user).square().sum(dim=-1)
+            + self.item_mlp(item).square().sum(dim=-1)
+        ).mean()
+        bias = (
+            self.user_bias(user).square().sum(dim=-1)
+            + self.item_bias(item).square().sum(dim=-1)
+        ).mean()
+        return embedding, bias
+
     def forward(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
         user = batch["user_id"].long()
         item = batch["item_id"].long()

@@ -12,10 +12,16 @@ from .metrics import rmse
 
 
 class Trainer:
-    def __init__(self, model, device, learning_rate=1e-3, weight_decay=1e-5, grad_clip=5.0):
+    def __init__(self, model, device, learning_rate=1e-3, weight_decay=1e-5, grad_clip=5.0,
+                 embedding_l2=0.0, bias_l2=0.0):
         self.model = model.to(device)
         self.device = device
         self.grad_clip = float(grad_clip)
+        self.embedding_l2 = float(embedding_l2)
+        self.bias_l2 = float(bias_l2)
+        if not (math.isfinite(self.embedding_l2) and math.isfinite(self.bias_l2)
+                and self.embedding_l2 >= 0 and self.bias_l2 >= 0):
+            raise ValueError("L2 coefficients must be finite and nonnegative")
         self.optimizer = torch.optim.AdamW(
             self.model.parameters(), lr=learning_rate, weight_decay=weight_decay
         )
@@ -35,7 +41,12 @@ class Trainer:
             target = batch.pop("rating")
             self.optimizer.zero_grad(set_to_none=True)
             prediction = self.model(batch)
+            if prediction.shape != target.shape:
+                raise ValueError(f"Prediction/target shape mismatch: {prediction.shape} vs {target.shape}")
             loss = F.mse_loss(prediction, target)
+            if self.embedding_l2 or self.bias_l2:
+                emb_penalty, bias_penalty = self.model.id_l2_penalties(batch)
+                loss = loss + self.embedding_l2 * emb_penalty + self.bias_l2 * bias_penalty
             loss.backward()
             if self.grad_clip > 0:
                 clip_grad_norm_(self.model.parameters(), self.grad_clip)
@@ -67,19 +78,23 @@ class Trainer:
         history = []
 
         for epoch in range(1, int(epochs) + 1):
+            lr_used = self.optimizer.param_groups[0]["lr"]
             train_rmse = self.train_epoch(train_loader)
             val_rmse, _, _ = self.evaluate(val_loader)
+            if not math.isfinite(train_rmse) or not math.isfinite(val_rmse):
+                raise FloatingPointError("Non-finite training or validation RMSE")
             self.scheduler.step(val_rmse)
             current_lr = self.optimizer.param_groups[0]["lr"]
             history.append({
                 "epoch": epoch,
                 "train_rmse_unclipped": train_rmse,
                 "val_rmse_clipped": val_rmse,
-                "learning_rate": current_lr,
+                "learning_rate": current_lr,  # legacy field: next epoch LR
+                "learning_rate_used": lr_used,
             })
             print(
                 f"Epoch {epoch:03d}/{epochs} | train RMSE={train_rmse:.5f} "
-                f"| val RMSE={val_rmse:.5f} | lr={current_lr:.2e}"
+                f"| val RMSE={val_rmse:.5f} | lr_used={lr_used:.2e} | lr_next={current_lr:.2e}"
             )
 
             if val_rmse < best_rmse - min_delta:
