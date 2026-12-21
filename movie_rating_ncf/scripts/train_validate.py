@@ -58,9 +58,9 @@ def main():
     split_ids.to_csv(outputs_dir / "internal_split_ids.csv", index=False)
     print("Split summary:", json.dumps(diagnostics, ensure_ascii=False))
 
-    processor = FeatureProcessor().fit(fit_df, raw["users"], raw["items"])
+    processor = FeatureProcessor(cfg.get("preprocessing", {})).fit(fit_df, raw["users"], raw["items"])
     processor.save(artifacts_dir / "feature_processor_validation.json")
-    train_ds = make_dataset(fit_df, processor)
+    train_ds = make_dataset(fit_df, processor, training=True)
     val_ds = make_dataset(val_df, processor)
 
     train_loader = DataLoader(
@@ -79,6 +79,7 @@ def main():
     )
 
     model_cfg = cfg["model"].copy()
+    model_cfg["preprocessing"] = cfg.get("preprocessing", {})
     model_cfg["hidden_dims"] = tuple(model_cfg["hidden_dims"])
     model_cfg["global_mean"] = float(fit_df.rating.mean())
     model = HybridNeuMF(
@@ -124,6 +125,7 @@ def main():
             "hidden_dims": list(cfg["model"]["hidden_dims"]),
             "dropout": float(cfg["model"]["dropout"]),
             "id_dropout": float(cfg["model"].get("id_dropout", 0.0)),
+            "preprocessing": cfg.get("preprocessing", {}),
         },
         "cardinalities": processor.cardinalities,
         "global_mean": float(fit_df.rating.mean()),

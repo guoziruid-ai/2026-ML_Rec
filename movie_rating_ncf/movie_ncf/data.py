@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .dataset import RatingDataset
+from .history import HistoryFeatures
 
 
 def load_raw_data(data_dir: str | Path) -> dict[str, pd.DataFrame]:
@@ -139,7 +140,21 @@ class FeatureProcessor:
 
     CATEGORICAL_COLUMNS = ("gender", "age_group", "occupation", "year")
 
-    def __init__(self):
+    def __init__(self, preprocessing: dict | None = None):
+        self.preprocessing = dict(preprocessing or {})
+        allowed = {"categorical_encoding": {"embedding", "onehot"},
+                   "year_encoding": {"embedding", "numeric", "both", "none", "onehot", "decade", "decade_embedding", "year_decade"},
+                   "day_transform": {"log_zscore", "zscore", "minmax"},
+                   "genre_encoding": {"projection", "direct"},
+                   "id_mode": {"both", "user", "item", "none"},
+                   "side_mode": {"all", "none"},
+                   "history_mode": {"none", "counts", "stats", "genre"}}
+        for key, value in self.preprocessing.items():
+            if key not in allowed or value not in allowed[key]:
+                raise ValueError(f"Invalid preprocessing option: {key}={value}")
+        self.year_mean, self.year_std = 0.0, 1.0
+        self.history = None
+        self.decade_map = {}
         self.user_id_map: dict[str, int] = {}
         self.item_id_map: dict[str, int] = {}
         self.category_maps: dict[str, dict[str, int]] = {}
@@ -168,6 +183,7 @@ class FeatureProcessor:
         users: pd.DataFrame,
         items: pd.DataFrame,
     ) -> "FeatureProcessor":
+        self.history = None
         self.user_id_map = self._make_map(fit_frame["user_id"])
         self.item_id_map = self._make_map(fit_frame["item_id"])
 
@@ -183,13 +199,31 @@ class FeatureProcessor:
             genres.update(g for g in value.split("|") if g)
         self.genre_to_index = {g: i for i, g in enumerate(sorted(genres))}
 
-        day_log = np.log1p(np.clip(fit_frame["day"].to_numpy(dtype=np.float32), 0, None))
-        self.day_mean = float(day_log.mean())
-        self.day_std = float(day_log.std())
+        day = self._day_values(fit_frame)
+        if self.preprocessing.get("day_transform") == "minmax":
+            self.day_mean = float(day.min())
+            self.day_std = float(day.max() - day.min())
+        else:
+            self.day_mean = float(day.mean())
+            self.day_std = float(day.std())
+        year = fit_frame["year"].to_numpy(dtype=np.float32)
+        self.year_mean = float(year.mean())
+        self.year_std = max(float(year.std()), 1e-8)
         if self.day_std < 1e-8:
             self.day_std = 1.0
+        self.decade_map = self._make_map((items["year"].astype(int)//10)*10)
         self.fitted = True
+        mode = self.preprocessing.get("history_mode", "none")
+        if mode != "none":
+            genres = self.transform(fit_frame)["genres"]
+            self.history = HistoryFeatures(mode).fit(fit_frame, genres)
         return self
+
+    def _day_values(self, frame):
+        day = frame["day"].to_numpy(dtype=np.float32)
+        if self.preprocessing.get("day_transform", "log_zscore") == "log_zscore":
+            return np.log1p(np.clip(day, 0, None))
+        return day
 
     @property
     def cardinalities(self) -> dict[str, int]:
@@ -203,9 +237,11 @@ class FeatureProcessor:
             "occupation": len(self.category_maps["occupation"]) + 1,
             "year": len(self.category_maps["year"]) + 1,
             "genres": len(self.genre_to_index),
+            "decade": len(self.decade_map) + 1,
+            "history": {"none": 0, "counts": 2, "stats": 6, "genre": 6 + len(self.genre_to_index)}[self.preprocessing.get("history_mode", "none")],
         }
 
-    def transform(self, frame: pd.DataFrame) -> dict[str, np.ndarray]:
+    def transform(self, frame: pd.DataFrame, training: bool = False) -> dict[str, np.ndarray]:
         if not self.fitted:
             raise RuntimeError("FeatureProcessor must be fitted first")
 
@@ -241,9 +277,15 @@ class FeatureProcessor:
             genre_matrix[row] = vector
         features["genres"] = genre_matrix
 
-        day_log = np.log1p(np.clip(frame["day"].to_numpy(dtype=np.float32), 0, None))
-        day_norm = (day_log - self.day_mean) / self.day_std
+        day_norm = (self._day_values(frame) - self.day_mean) / self.day_std
+        if self.preprocessing.get("year_encoding", "embedding") in ("numeric", "both"):
+            year = frame["year"].to_numpy(dtype=np.float32)
+            features["year_numeric"] = ((year - self.year_mean) / self.year_std).astype(np.float32).reshape(-1, 1)
         features["day"] = day_norm.astype(np.float32).reshape(-1, 1)
+        if self.preprocessing.get("year_encoding") in ("decade", "decade_embedding", "year_decade"):
+            features["decade"] = encode((frame["year"].astype(int)//10)*10, self.decade_map)
+        if self.history is not None:
+            features["history"] = self.history.transform(frame, genre_matrix, training=training)
         return features
 
     def to_dict(self) -> dict:
@@ -252,6 +294,11 @@ class FeatureProcessor:
             "item_id_map": self.item_id_map,
             "category_maps": self.category_maps,
             "genre_to_index": self.genre_to_index,
+            "preprocessing": self.preprocessing,
+            "decade_map": self.decade_map,
+            "history": self.history.to_dict() if self.history is not None else None,
+            "year_mean": self.year_mean,
+            "year_std": self.year_std,
             "day_mean": self.day_mean,
             "day_std": self.day_std,
             "fitted": self.fitted,
@@ -259,7 +306,11 @@ class FeatureProcessor:
 
     @classmethod
     def from_dict(cls, state: dict) -> "FeatureProcessor":
-        obj = cls()
+        obj = cls(state.get("preprocessing", {}))
+        obj.decade_map = state.get("decade_map", {})
+        obj.history = HistoryFeatures.from_dict(state["history"]) if state.get("history") else None
+        obj.year_mean = float(state.get("year_mean", 0.0))
+        obj.year_std = float(state.get("year_std", 1.0))
         obj.user_id_map = {str(k): int(v) for k, v in state["user_id_map"].items()}
         obj.item_id_map = {str(k): int(v) for k, v in state["item_id_map"].items()}
         obj.category_maps = {
@@ -283,7 +334,7 @@ class FeatureProcessor:
         return cls.from_dict(state)
 
 
-def make_dataset(frame: pd.DataFrame, processor: FeatureProcessor) -> RatingDataset:
-    features = processor.transform(frame)
+def make_dataset(frame: pd.DataFrame, processor: FeatureProcessor, training: bool = False) -> RatingDataset:
+    features = processor.transform(frame, training=training)
     ratings = frame["rating"].to_numpy(dtype=np.float32) if "rating" in frame.columns else None
     return RatingDataset(features, ratings)

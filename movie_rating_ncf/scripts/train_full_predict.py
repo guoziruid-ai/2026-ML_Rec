@@ -52,9 +52,9 @@ def main():
     if epochs < 1:
         raise ValueError("Final training epochs must be >= 1")
 
-    processor = FeatureProcessor().fit(full_train, raw["users"], raw["items"])
+    processor = FeatureProcessor(cfg.get("preprocessing", {})).fit(full_train, raw["users"], raw["items"])
     processor.save(artifacts_dir / "feature_processor_full.json")
-    train_ds = make_dataset(full_train, processor)
+    train_ds = make_dataset(full_train, processor, training=True)
     test_ds = make_dataset(test_frame, processor)
 
     train_loader = DataLoader(
@@ -73,6 +73,7 @@ def main():
     )
 
     model_cfg = cfg["model"].copy()
+    model_cfg["preprocessing"] = cfg.get("preprocessing", {})
     model_cfg["hidden_dims"] = tuple(model_cfg["hidden_dims"])
     model_cfg["global_mean"] = float(full_train.rating.mean())
     model = HybridNeuMF(processor.cardinalities, **model_cfg)
@@ -103,6 +104,7 @@ def main():
             "hidden_dims": list(cfg["model"]["hidden_dims"]),
             "dropout": float(cfg["model"]["dropout"]),
             "id_dropout": float(cfg["model"].get("id_dropout", 0.0)),
+            "preprocessing": cfg.get("preprocessing", {}),
         },
         "cardinalities": processor.cardinalities,
         "seed": int(cfg["seed"]),

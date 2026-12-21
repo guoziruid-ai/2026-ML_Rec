@@ -5,28 +5,65 @@ import torch.nn as nn
 
 
 class SideFeatureEncoder(nn.Module):
-    def __init__(self, cardinalities: dict[str, int], genre_dim: int = 16, day_dim: int = 8):
+    def __init__(self, cardinalities: dict[str, int], genre_dim: int = 16, day_dim: int = 8,
+                 preprocessing: dict | None = None):
         super().__init__()
-        self.gender = nn.Embedding(cardinalities["gender"], 2, padding_idx=0)
-        self.age_group = nn.Embedding(cardinalities["age_group"], 4, padding_idx=0)
-        self.occupation = nn.Embedding(cardinalities["occupation"], 8, padding_idx=0)
-        self.year = nn.Embedding(cardinalities["year"], 8, padding_idx=0)
-        self.genres = nn.Linear(cardinalities["genres"], genre_dim, bias=False)
+        cfg = preprocessing or {}
+        self.categorical_encoding = cfg.get("categorical_encoding", "embedding")
+        self.year_encoding = cfg.get("year_encoding", "embedding")
+        self.genre_encoding = cfg.get("genre_encoding", "projection")
+        self.cardinalities = cardinalities
+        if self.categorical_encoding == "embedding":
+            self.gender = nn.Embedding(cardinalities["gender"], 2, padding_idx=0)
+            self.age_group = nn.Embedding(cardinalities["age_group"], 4, padding_idx=0)
+            self.occupation = nn.Embedding(cardinalities["occupation"], 8, padding_idx=0)
+            categorical_dim = 14
+        elif self.categorical_encoding == "onehot":
+            categorical_dim = sum(cardinalities[k] - 1 for k in ("gender", "age_group", "occupation"))
+        else:
+            raise ValueError("Invalid categorical_encoding")
+        if self.year_encoding in ("embedding", "both", "year_decade"):
+            self.year = nn.Embedding(cardinalities["year"], 8, padding_idx=0)
+        if self.year_encoding == "decade_embedding":
+            self.decade = nn.Embedding(cardinalities["decade"], 8, padding_idx=0)
+        year_dim = {"embedding": 8, "numeric": 1, "both": 9, "none": 0,
+                    "onehot": cardinalities["year"]-1, "decade": cardinalities.get("decade",1)-1,
+                    "decade_embedding": 8, "year_decade": 8+cardinalities.get("decade",1)-1}[self.year_encoding]
+        if self.genre_encoding == "projection":
+            self.genres = nn.Linear(cardinalities["genres"], genre_dim, bias=False)
+        elif self.genre_encoding == "direct":
+            genre_dim = cardinalities["genres"]
+        else:
+            raise ValueError("Invalid genre_encoding")
         self.day = nn.Sequential(nn.Linear(1, day_dim), nn.ReLU())
-        self.output_dim = 2 + 4 + 8 + 8 + genre_dim + day_dim
+        self.history_dim = cardinalities.get("history", 0)
+        self.output_dim = categorical_dim + year_dim + genre_dim + day_dim + self.history_dim
 
     def forward(self, batch):
-        return torch.cat(
-            [
-                self.gender(batch["gender"].long()),
-                self.age_group(batch["age_group"].long()),
-                self.occupation(batch["occupation"].long()),
-                self.year(batch["year"].long()),
-                self.genres(batch["genres"].float()),
-                self.day(batch["day"].float()),
-            ],
-            dim=-1,
-        )
+        parts = []
+        for name in ("gender", "age_group", "occupation"):
+            ids = batch[name].long()
+            if self.categorical_encoding == "onehot":
+                # Index zero is UNK; drop its column so UNK is all zeros.
+                parts.append(torch.nn.functional.one_hot(ids, self.cardinalities[name])[:, 1:].float())
+            else:
+                parts.append(getattr(self, name)(ids))
+        if self.year_encoding in ("embedding", "both", "year_decade"):
+            parts.append(self.year(batch["year"].long()))
+        if self.year_encoding in ("numeric", "both"):
+            parts.append(batch["year_numeric"].float())
+        if self.year_encoding == "onehot":
+            parts.append(torch.nn.functional.one_hot(batch["year"].long(), self.cardinalities["year"])[:, 1:].float())
+        if self.year_encoding in ("decade", "year_decade"):
+            parts.append(torch.nn.functional.one_hot(batch["decade"].long(), self.cardinalities["decade"])[:, 1:].float())
+        if self.year_encoding == "decade_embedding":
+            parts.append(self.decade(batch["decade"].long()))
+        genres = batch["genres"].float()
+        parts.append(self.genres(genres) if self.genre_encoding == "projection" else genres)
+        parts.append(self.day(batch["day"].float()))
+        if self.history_dim:
+            parts.append(batch["history"].float())
+        return torch.cat(parts, dim=-1)
 
 
 class HybridNeuMF(nn.Module):
@@ -40,20 +77,29 @@ class HybridNeuMF(nn.Module):
         dropout: float = 0.2,
         global_mean: float = 3.6,
         id_dropout: float = 0.0,
+        preprocessing: dict | None = None,
     ):
         super().__init__()
         self.id_dropout = float(id_dropout)
-        self.side_encoder = SideFeatureEncoder(cardinalities)
+        cfg = preprocessing or {}
+        id_mode = cfg.get("id_mode", "both")
+        self.use_user = id_mode in ("both", "user")
+        self.use_item = id_mode in ("both", "item")
+        self.use_gmf = self.use_user and self.use_item
+        self.use_side = cfg.get("side_mode", "all") == "all"
+        if not (self.use_user or self.use_item or self.use_side):
+            raise ValueError("No features enabled")
+        self.side_encoder = SideFeatureEncoder(cardinalities, preprocessing=preprocessing) if self.use_side else None
 
         # GMF embeddings
-        self.user_gmf = nn.Embedding(cardinalities["user_id"], embedding_dim, padding_idx=0)
-        self.item_gmf = nn.Embedding(cardinalities["item_id"], embedding_dim, padding_idx=0)
+        self.user_gmf = nn.Embedding(cardinalities["user_id"], embedding_dim, padding_idx=0) if self.use_gmf else None
+        self.item_gmf = nn.Embedding(cardinalities["item_id"], embedding_dim, padding_idx=0) if self.use_gmf else None
 
         # Independent embeddings for the MLP branch
-        self.user_mlp = nn.Embedding(cardinalities["user_id"], embedding_dim, padding_idx=0)
-        self.item_mlp = nn.Embedding(cardinalities["item_id"], embedding_dim, padding_idx=0)
+        self.user_mlp = nn.Embedding(cardinalities["user_id"], embedding_dim, padding_idx=0) if self.use_user else None
+        self.item_mlp = nn.Embedding(cardinalities["item_id"], embedding_dim, padding_idx=0) if self.use_item else None
 
-        mlp_input_dim = 2 * embedding_dim + self.side_encoder.output_dim
+        mlp_input_dim = (int(self.use_user) + int(self.use_item)) * embedding_dim + (self.side_encoder.output_dim if self.use_side else 0)
         layers: list[nn.Module] = []
         in_dim = mlp_input_dim
         for out_dim in hidden_dims:
@@ -61,9 +107,9 @@ class HybridNeuMF(nn.Module):
             in_dim = out_dim
         self.mlp = nn.Sequential(*layers)
 
-        self.user_bias = nn.Embedding(cardinalities["user_id"], 1, padding_idx=0)
-        self.item_bias = nn.Embedding(cardinalities["item_id"], 1, padding_idx=0)
-        self.output = nn.Linear(embedding_dim + hidden_dims[-1], 1)
+        self.user_bias = nn.Embedding(cardinalities["user_id"], 1, padding_idx=0) if self.use_user else None
+        self.item_bias = nn.Embedding(cardinalities["item_id"], 1, padding_idx=0) if self.use_item else None
+        self.output = nn.Linear(embedding_dim * int(self.use_gmf) + hidden_dims[-1], 1)
         self.register_buffer("global_mean", torch.tensor(float(global_mean), dtype=torch.float32))
         self.reset_parameters()
 
@@ -74,8 +120,10 @@ class HybridNeuMF(nn.Module):
                 if module.padding_idx is not None:
                     with torch.no_grad():
                         module.weight[module.padding_idx].zero_()
-        nn.init.zeros_(self.user_bias.weight)
-        nn.init.zeros_(self.item_bias.weight)
+        if self.use_user:
+            nn.init.zeros_(self.user_bias.weight)
+        if self.use_item:
+            nn.init.zeros_(self.item_bias.weight)
         nn.init.normal_(self.output.weight, mean=0.0, std=0.01)
         nn.init.zeros_(self.output.bias)
 
@@ -94,16 +142,16 @@ class HybridNeuMF(nn.Module):
         """
         user = batch["user_id"].long()
         item = batch["item_id"].long()
-        embedding = (
-            self.user_gmf(user).square().sum(dim=-1)
-            + self.item_gmf(item).square().sum(dim=-1)
-            + self.user_mlp(user).square().sum(dim=-1)
-            + self.item_mlp(item).square().sum(dim=-1)
-        ).mean()
-        bias = (
-            self.user_bias(user).square().sum(dim=-1)
-            + self.item_bias(item).square().sum(dim=-1)
-        ).mean()
+        if self.use_gmf:
+            return ((self.user_gmf(user).square().sum(-1)+self.item_gmf(item).square().sum(-1)+self.user_mlp(user).square().sum(-1)+self.item_mlp(item).square().sum(-1)).mean(), (self.user_bias(user).square().sum(-1)+self.item_bias(item).square().sum(-1)).mean())
+        embedding = self.global_mean.new_zeros(())
+        bias = self.global_mean.new_zeros(())
+        for module, ids in ((self.user_gmf,user),(self.item_gmf,item),(self.user_mlp,user),(self.item_mlp,item)):
+            if module is not None:
+                embedding = embedding + module(ids).square().sum(dim=-1).mean()
+        for module, ids in ((self.user_bias,user),(self.item_bias,item)):
+            if module is not None:
+                bias = bias + module(ids).square().sum(dim=-1).mean()
         return embedding, bias
 
     def forward(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
@@ -113,20 +161,19 @@ class HybridNeuMF(nn.Module):
             user = self._drop_ids(user, self.id_dropout)
             item = self._drop_ids(item, self.id_dropout)
 
-        # Generalized Matrix Factorization branch
-        gmf = self.user_gmf(user) * self.item_gmf(item)
-
-        # Side information + ID embeddings through MLP
-        side = self.side_encoder(batch)
-        mlp_input = torch.cat([self.user_mlp(user), self.item_mlp(item), side], dim=-1)
-        mlp_output = self.mlp(mlp_input)
-
-        interaction = torch.cat([gmf, mlp_output], dim=-1)
+        parts = []
+        if self.use_user:
+            parts.append(self.user_mlp(user))
+        if self.use_item:
+            parts.append(self.item_mlp(item))
+        if self.use_side:
+            parts.append(self.side_encoder(batch))
+        mlp_output = self.mlp(torch.cat(parts, dim=-1))
+        interaction = torch.cat([self.user_gmf(user)*self.item_gmf(item), mlp_output], dim=-1) if self.use_gmf else mlp_output
         residual = self.output(interaction).squeeze(-1)
-        prediction = (
-            self.global_mean
-            + self.user_bias(user).squeeze(-1)
-            + self.item_bias(item).squeeze(-1)
-            + residual
-        )
-        return prediction
+        prediction = self.global_mean
+        if self.use_user:
+            prediction = prediction + self.user_bias(user).squeeze(-1)
+        if self.use_item:
+            prediction = prediction + self.item_bias(item).squeeze(-1)
+        return prediction + residual
