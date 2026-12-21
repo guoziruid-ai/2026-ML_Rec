@@ -1,0 +1,238 @@
+{
+  "data_dir": "/mnt/data/movie_rating_ncf/data/raw",
+  "tables": {
+    "train": {
+      "rows": 800193,
+      "columns": [
+        "id",
+        "user_id",
+        "item_id",
+        "day",
+        "rating"
+      ],
+      "dtypes": {
+        "id": "object",
+        "user_id": "object",
+        "item_id": "object",
+        "day": "int64",
+        "rating": "int64"
+      }
+    },
+    "test": {
+      "rows": 200016,
+      "columns": [
+        "id",
+        "user_id",
+        "item_id",
+        "day"
+      ],
+      "dtypes": {
+        "id": "object",
+        "user_id": "object",
+        "item_id": "object",
+        "day": "int64"
+      }
+    },
+    "users": {
+      "rows": 6040,
+      "columns": [
+        "user_id",
+        "gender",
+        "age_group",
+        "occupation"
+      ],
+      "dtypes": {
+        "user_id": "object",
+        "gender": "object",
+        "age_group": "int64",
+        "occupation": "int64"
+      }
+    },
+    "items": {
+      "rows": 3883,
+      "columns": [
+        "item_id",
+        "year",
+        "genres"
+      ],
+      "dtypes": {
+        "item_id": "object",
+        "year": "int64",
+        "genres": "object"
+      }
+    },
+    "sample_submission": {
+      "rows": 200016,
+      "columns": [
+        "id",
+        "rating"
+      ],
+      "dtypes": {
+        "id": "object",
+        "rating": "float64"
+      }
+    }
+  },
+  "integrity": {
+    "duplicate_train_ids": 0,
+    "duplicate_test_ids": 0,
+    "duplicate_train_user_item_pairs": 0,
+    "duplicate_test_user_item_pairs": 0,
+    "train_test_id_overlap": 0,
+    "train_test_user_item_overlap": 0,
+    "duplicate_user_metadata_keys": 0,
+    "duplicate_item_metadata_keys": 0,
+    "train_users_missing_metadata": 0,
+    "test_users_missing_metadata": 0,
+    "train_items_missing_metadata": 0,
+    "test_items_missing_metadata": 0,
+    "test_cold_user_count": 0,
+    "test_cold_user_rows": 0,
+    "test_cold_item_count": 39,
+    "test_cold_item_rows": 54,
+    "sample_submission_rows": 200016,
+    "sample_submission_id_set_matches_test": true,
+    "sample_submission_order_matches_test": true
+  },
+  "missing_values_total": 0,
+  "train_rating": {
+    "mean": 3.6172185960137115,
+    "std": 1.1102447766119623,
+    "min": 1,
+    "max": 5,
+    "distribution": {
+      "1": 42310,
+      "2": 81962,
+      "3": 205202,
+      "4": 280962,
+      "5": 189757
+    }
+  },
+  "user_activity": {
+    "count": 6040,
+    "mean": 132.4822847682119,
+    "std": 154.19038007469564,
+    "min": 16.0,
+    "max": 1851.0,
+    "quantiles": {
+      "0.0": 16.0,
+      "0.1": 22.0,
+      "0.25": 35.0,
+      "0.5": 77.0,
+      "0.75": 166.0,
+      "0.9": 320.0,
+      "0.95": 445.0,
+      "0.99": 725.0499999999984,
+      "1.0": 1851.0
+    }
+  },
+  "item_activity": {
+    "count": 3667,
+    "mean": 218.21461685301335,
+    "std": 329.2339834333499,
+    "min": 1.0,
+    "max": 3155.0,
+    "quantiles": {
+      "0.0": 1.0,
+      "0.1": 5.0,
+      "0.25": 25.0,
+      "0.5": 91.0,
+      "0.75": 272.0,
+      "0.9": 589.4000000000001,
+      "0.95": 869.0,
+      "0.99": 1542.4600000000028,
+      "1.0": 3155.0
+    }
+  },
+  "train_day": {
+    "count": 800193,
+    "mean": 164.04451301123603,
+    "std": 108.85548957281567,
+    "min": 0.0,
+    "max": 1035.0,
+    "quantiles": {
+      "0.0": 0.0,
+      "0.1": 44.0,
+      "0.25": 99.0,
+      "0.5": 177.0,
+      "0.75": 212.0,
+      "0.9": 232.0,
+      "0.95": 265.0,
+      "0.99": 639.0,
+      "1.0": 1035.0
+    }
+  },
+  "test_day": {
+    "count": 200016,
+    "mean": 245.34857211423085,
+    "std": 215.0361562775502,
+    "min": 0.0,
+    "max": 1039.0,
+    "quantiles": {
+      "0.0": 0.0,
+      "0.1": 62.0,
+      "0.25": 105.0,
+      "0.5": 209.0,
+      "0.75": 247.0,
+      "0.9": 590.0,
+      "0.95": 780.0,
+      "0.99": 984.0,
+      "1.0": 1039.0
+    }
+  },
+  "catalogue": {
+    "metadata_users": 6040,
+    "metadata_items": 3883,
+    "train_users": 6040,
+    "train_items": 3667,
+    "test_users": 6040,
+    "test_items": 3535,
+    "density_vs_metadata_catalogue": 0.034118538441465854,
+    "density_vs_observed_train_matrix": 0.03612824782334658
+  },
+  "supplied_train_test_split_audit": {
+    "users_in_train": 6040,
+    "users_in_test": 6040,
+    "users_in_both": 6040,
+    "users_matching_round20_test_count": 6040,
+    "users_checked_for_round20_rule": 6040,
+    "test_ratio_mean": 0.1998267895201343,
+    "test_ratio_median": 0.2,
+    "boundary_train_before_test": 110,
+    "boundary_same_day": 5930,
+    "boundary_temporal_violations": 0,
+    "users_missing_one_split_side": 0,
+    "train_day_min": 0,
+    "train_day_max": 1035,
+    "test_day_min": 0,
+    "test_day_max": 1039,
+    "global_day_ranges_overlap": true
+  },
+  "internal_per_user_temporal_split": {
+    "train_rows": 640166,
+    "val_rows": 160027,
+    "train_users": 6040,
+    "val_users": 6040,
+    "unseen_val_users": 0,
+    "train_items": 3627,
+    "unseen_val_items": 40,
+    "cold_item_rows": 45,
+    "cold_item_ratio": 0.0002812025470701819,
+    "temporal_boundary_users_checked": 6040,
+    "temporal_violations": 0,
+    "train_day_min": 0,
+    "train_day_max": 1031,
+    "val_day_min": 0,
+    "val_day_max": 1035,
+    "fit_ratio": 0.8000144965027187,
+    "val_ratio": 0.19998550349728128,
+    "same_day_boundary_users": 5961
+  },
+  "notes": [
+    "test.csv has no true rating column; EDA uses only its IDs, user/item IDs and day.",
+    "sample_submission.csv contains placeholder predictions, not ground-truth test ratings.",
+    "The source split audit is empirical evidence, not proof of the original split-generation code.",
+    "Same-day ordering cannot be reconstructed because day has day-level granularity only.",
+    "Genre interaction counts attribute a movie interaction to each of its genres; genre totals overlap."
+  ]
+}
