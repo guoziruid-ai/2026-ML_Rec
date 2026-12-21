@@ -1,0 +1,37 @@
+seed: 42
+paths:
+  data_dir: data/raw
+  artifacts_dir: artifacts/experiments/exp061_shared_embedding
+  outputs_dir: outputs/experiments/exp061_shared_embedding
+split:
+  method: per_user_temporal
+  val_ratio: 0.2
+  seed: 42
+model:
+  embedding_dim: 32
+  hidden_dims:
+  - 128
+  - 64
+  - 32
+  dropout: 0.2
+  id_dropout: 0.0
+  architecture: shared_neumf
+  output_mode: linear
+  embedding_init_std: 0.02
+training:
+  device: cuda
+  num_threads: 4
+  batch_size: 2048
+  eval_batch_size: 8192
+  num_workers: 2
+  epochs: 100
+  patience: 10
+  min_delta: 1.0e-05
+  learning_rate: 0.001
+  weight_decay: 1.0e-05
+  grad_clip: 5.0
+  embedding_l2: 0.05
+final_training:
+  epochs: null
+preprocessing:
+  history_mode: genre

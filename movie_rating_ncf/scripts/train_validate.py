@@ -126,6 +126,9 @@ def main():
             "dropout": float(cfg["model"]["dropout"]),
             "id_dropout": float(cfg["model"].get("id_dropout", 0.0)),
             "preprocessing": cfg.get("preprocessing", {}),
+            "architecture": model.architecture,
+            "output_mode": model.output_mode,
+            "embedding_init_std": model.embedding_init_std,
         },
         "cardinalities": processor.cardinalities,
         "global_mean": float(fit_df.rating.mean()),
@@ -140,6 +143,10 @@ def main():
         "trainable_parameters": count_parameters(trainer.model),
         "cardinalities": processor.cardinalities,
         "global_mean_fit": float(fit_df.rating.mean()),
+        "architecture": model.architecture,
+        "output_mode": model.output_mode,
+        "embedding_init_std": model.embedding_init_std,
+        "embedding_l2": float(cfg["training"].get("embedding_l2", 0.0)),
     }, outputs_dir / "ncf_validation_metrics.json")
 
     print(f"Best epoch: {result['best_epoch']}; Validation RMSE: {val_rmse:.6f}")
