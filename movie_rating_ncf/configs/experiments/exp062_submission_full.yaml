@@ -1,0 +1,29 @@
+seed: 42
+paths:
+  data_dir: data/raw
+  artifacts_dir: artifacts/submission_exp062_full
+  outputs_dir: outputs/submission_exp062_full
+model:
+  embedding_dim: 32
+  hidden_dims: [128, 64, 32]
+  dropout: 0.2
+  id_dropout: 0.0
+  architecture: mf_residual
+  output_mode: linear
+  embedding_init_std: 0.02
+  temporal_bias:
+    enabled: false
+training:
+  device: cuda
+  num_threads: 4
+  batch_size: 2048
+  eval_batch_size: 8192
+  num_workers: 2
+  learning_rate: 0.001
+  weight_decay: 0.00001
+  grad_clip: 5.0
+  embedding_l2: 0.05
+  bias_l2: 0.0
+  temporal_l2: 0.0
+preprocessing:
+  history_mode: genre

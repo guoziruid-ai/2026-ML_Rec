@@ -1,0 +1,76 @@
+seed: 42
+
+paths:
+  data_dir: data/raw
+  artifacts_dir: artifacts/experiments/exp080_hcf_mfgb
+  outputs_dir: outputs/experiments/exp080_hcf_mfgb
+
+split:
+  method: per_user_temporal
+  val_ratio: 0.20
+  seed: 42
+
+# Adapted HCF-MFGB:
+#   SVD++ + an EXP062-style MF-Residual NCF branch
+#   + demographic/genre KMeans and causal temporal statistics
+#   + XGBoost stacking.
+stacking:
+  # The final fold is held out as temporal OOF meta-training data.
+  # Earlier folds train base learners; no random KFold is used.
+  oof_folds: 5
+
+ncf:
+  epochs: 7                 # EXP062 best epoch
+  batch_size: 2048
+  eval_batch_size: 8192
+  num_workers: 0
+  learning_rate: 0.001
+  weight_decay: 0.00001
+  grad_clip: 5.0
+  embedding_l2: 0.05
+  bias_l2: 0.0
+  model:
+    embedding_dim: 32
+    hidden_dims: [128, 64, 32]
+    dropout: 0.20
+    id_dropout: 0.0
+    architecture: mf_residual
+    output_mode: linear
+    embedding_init_std: 0.02
+
+svdpp:
+  factors: 32
+  epochs: 30
+  learning_rate: 0.005
+  regularization: 0.05
+  predict_batch_size: 32768
+  log_every: 5
+
+features:
+  n_clusters: 5
+  # KMeans is fit only on static users/items metadata, never on ratings.
+  user_cluster_source: demographics
+  item_cluster_source: genres
+  # Target-day statistics use only prefix interactions with day < target day.
+  exclude_same_day_history: true
+  genre_smoothing_alpha: 20.0
+  user_bias_reg: 25.0
+  item_bias_reg: 25.0
+
+meta:
+  n_estimators: 800
+  max_depth: 7
+  learning_rate: 0.015
+  subsample: 0.90
+  colsample_bytree: 0.90
+  min_child_weight: 10.0
+  reg_lambda: 5.0
+  reg_alpha: 0.0
+  max_bin: 256
+  early_stopping_rounds: 50
+  n_jobs: 4
+  verbose: 50
+
+training:
+  device: cuda
+  num_threads: 4

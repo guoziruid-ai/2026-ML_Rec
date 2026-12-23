@@ -1,0 +1,52 @@
+seed: 42
+paths:
+  data_dir: data/raw
+  artifacts_dir: artifacts/experiments/exp077_mf_pretrain_residual
+  outputs_dir: outputs/experiments/exp077_mf_pretrain_residual
+split:
+  method: per_user_temporal
+  val_ratio: 0.2
+  seed: 42
+model:
+  embedding_dim: 32
+  hidden_dims: [128, 64, 32]
+  dropout: 0.2
+  id_dropout: 0.0
+  architecture: mf_residual
+  output_mode: linear
+  embedding_init_std: 0.02
+  temporal_bias:
+    enabled: true
+    num_bins: 12
+    scale_days: 365.0
+    beta: 0.5
+    gate_init_bias: -2.5
+training:
+  device: cuda
+  num_threads: 4
+  batch_size: 2048
+  eval_batch_size: 8192
+  num_workers: 2
+  epochs: 100
+  patience: 10
+  min_delta: 1.0e-05
+  learning_rate: 0.001
+  weight_decay: 1.0e-05
+  grad_clip: 5.0
+  embedding_l2: 0.05
+  temporal_l2: 0.01
+final_training:
+  epochs: null
+preprocessing:
+  history_mode: genre
+staged_training:
+  pretrain_epochs: 80
+  pretrain_patience: 10
+  pretrain_learning_rate: 0.001
+  residual_warmup_epochs: 15
+  warmup_patience: 6
+  residual_learning_rate: 0.001
+  finetune_epochs: 100
+  finetune_patience: 10
+  mf_learning_rate: 0.0001
+
